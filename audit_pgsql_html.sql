@@ -208,10 +208,12 @@
 -- ================================================= SCRIPT D'AUDIT =========================================
 -- =================================================      USAGE     =========================================
 
--- créer "USERAUDIT"
+-- installer et activer l'extension 'pg_stat_statements
+-- créer un utilisateur "USERAUDIT" :
 -- CREATE USER USERAUDIT WITH PASSWORD 'the_password';
 -- ALTER USER USERAUDIT with superuser;
 -- GRANT SELECT ON ALL TABLES IN SCHEMA public TO user;
+-- ajouter les permissions de connexion dans pg_hba.conf pour cet utilisateur
 -- 
 -- Lancer: "PGPASSWORD=<pass> psql -qAt -F '' --single-transaction -v host=<host> -h <host> -U USER -f audit_pgsql_html.sql -d <database> > fichier.html"
 --
@@ -481,50 +483,76 @@ SELECT CASE WHEN count(locktype)=0 THEN '<tr><td bgcolor="LIGHTGREY" align=cente
 select '</table>';
 select '<br>';
 
+
 -- ************ Slow queries ************
+select '<table border=1 width=100% bgcolor="WHITE">';
+select '<tr><td bgcolor="#3399CC" align=center colspan=5><font color="WHITE"><b>Historique des requ&ecirc;tes longues (pg_stat_statements)</b></font></td></tr>';
+select '<tr><td bgcolor="WHITE" align=center><b>Utilisateur</b></td><td bgcolor="WHITE" align=center><b>Requ&ecirc;te</b></td><td bgcolor="WHITE" align=center><b>Total lignes</b></td><td bgcolor="WHITE" align=center><b>Temps total (secondes)</b></td><td bgcolor="WHITE" align=center><b>Temps moyen</b></td></tr>';
 -- https://severalnines.com/database-blog/postgresql-running-slow-tips-tricks-get-source
 -- TODO : si pg_stat_statements enabled (voir "SELECT * FROM pg_available_extensions WHERE name = 'pg_stat_statements';")
 -- extraire un tableau des les requêtes > xx secondes (par la vue pg_stat_statements_normalized à créer si w 9.2, ou
 -- directement pg_stat_statements si >=9.2)
 -- https://www.dbrnd.com/2016/09/postgresql-script-to-find-top-10-long-running-queries-using-pg_stat_statements-performance-tuning-day-2/
+--SELECT oid FROM pg_database WHERE datname = current_database();
+-- SELECT oid FROM pg_authid WHERE rolname = current_user;
+-- SELECT rolname FROM pg_roles WHERE oid = userid_valeur
+--
 -- SELECT 
---	pd.datname
---	,pss.query AS SQLQuery
---	,pss.rows AS TotalRowCount
---	,(pss.total_time / 1000 / 60) AS TotalMinute 
---	,((pss.total_time / 1000 / 60)/calls) as TotalAverageTime		
+-- 	pd.datname
+-- 	,pss.query AS SQLQuery
+-- 	,pss.rows AS TotalRowCount
+--  ,(pss.total_time / 1000 / 60) AS TotalMinute
+-- 	,((pss.total_time / 1000 / 60)/calls) as TotalAverageTime
 -- FROM pg_stat_statements AS pss
 -- INNER JOIN pg_database AS pd
---	ON pss.dbid=pd.oid
+-- ON pss.dbid=pd.oid
 -- ORDER BY 1 DESC 
---LIMIT 10;
+-- LIMIT 10;
 
--- Log des requêtes longues (need restart) :
--- log_min_duration_statement = 1000 # -1 is disabled, 0 logs all statements and their durations, > 0 logs only statements running at least this number of milliseconds
--- log_line_prefix = '%m'                  # special values:
---                                        #   %a = application name
---                                        #   %u = user name
---                                        #   %d = database name
---                                        #   %r = remote host and port
---                                        #   %h = remote host
---                                        #   %p = process ID
---                                        #   %t = timestamp without milliseconds
---                                        #   %m = timestamp with milliseconds
---                                        #   %i = command tag
---                                        #   %e = SQL state
---                                        #   %c = session ID
---                                        #   %l = session line number
+\set ON_ERROR_STOP off
+SELECT 
+	'<tr><td bgcolor="LIGHTBLUE" align=left>'||pss.userid::regrole||'</td>'
+    ,'<td bgcolor="LIGHTBLUE" align=left>'||pss.query||'</td>'
+	,'<td bgcolor="LIGHTBLUE" align=left>'||pss.rows||'</td>'
+	,'<td bgcolor="LIGHTBLUE" align=left>'||round((pss.total_exec_time / 1000)::numeric, 3)||'</td>'
+	,'<td bgcolor="LIGHTBLUE" align=left>'||round(((pss.total_exec_time / 1000)/pss.calls)::numeric, 3)||'</td></tr>'	
+FROM pg_stat_statements AS pss
+WHERE pss.dbid=(SELECT oid FROM pg_database WHERE datname = current_database())
+AND pss.userid not in (SELECT oid FROM pg_authid WHERE rolname = current_user)
+AND round((pss.total_exec_time / 1000)::numeric, 3) > 10
+ORDER BY 3 DESC 
+LIMIT 10;
+
+SELECT CASE WHEN count(pss.query)=0 THEN '<tr><td bgcolor="LIGHTGREY" align=center colspan=5>Aucune requ&ecirc;te longue dans les statistiques</td></tr>' END
+FROM pg_stat_statements AS pss
+WHERE pss.dbid=(SELECT oid FROM pg_database WHERE datname = current_database())
+AND pss.userid not in (SELECT oid FROM pg_authid WHERE rolname = current_user)
+AND round((pss.total_exec_time / 1000)::numeric, 3) > 10
+LIMIT 10;
+\set ON_ERROR_STOP on
+SELECT '<tr><td bgcolor="LIGHTGREY" align=center colspan=5><b><font color="red">pg_stat_statements non install&eacute;</font></b></td></tr>'
+WHERE NOT EXISTS (
+  SELECT 1 FROM pg_extension WHERE extname = 'pg_stat_statements'
+);
 
 -- possible aussi sur pg_stat_activity POUR LES REQUETES EN COURS. Tableau à valider 211119
+
+select '</table>';
+select '<br>';
+
 select '<table border=1 width=100% bgcolor="WHITE">';
 select '<tr><td bgcolor="#3399CC" align=center colspan=5><font color="WHITE"><b>Requ&ecirc;tes longues (sessions actives) ou IDLE (sessions ouvertes inactives)</b></font></td></tr>';
 select '<tr><td bgcolor="WHITE" align=center><b>PID</b></td><td bgcolor="WHITE" align=center><b>Client IP</b></td><td bgcolor="WHITE" align=center><b>Dur&eacute;e</b></td><td bgcolor="WHITE" align=center><b>Requ&ecirc;te</b></td><td bgcolor="WHITE" align=center><b>Etat</b></td></tr>';
+-- note : coalesce permet de remplacer NULL si une colonne est vide par ''
 SELECT
-  '<tr><td bgcolor="LIGHTBLUE" align=left>'||pid||'</td><td bgcolor="LIGHTBLUE" align=left>'||client_addr||'</td><td bgcolor="LIGHTBLUE" align=left>'||now() - pg_stat_activity.query_start as runtime,
-  '</td><td bgcolor="LIGHTBLUE" align=left>'||query||'</td><td bgcolor="LIGHTBLUE" align=left>'||state||'</td></tr>'
+  '<tr><td bgcolor="LIGHTBLUE" align=left>'||pid||'</td>',
+  '<td bgcolor="LIGHTBLUE" align=left>'||coalesce(client_addr::text,'')||'</td>',
+  '<td bgcolor="LIGHTBLUE" align=left>'||date_trunc('second', now() - query_start)||'</td>',
+  '<td bgcolor="LIGHTBLUE" align=left>'||query||'</td>',
+  '<td bgcolor="LIGHTBLUE" align=left>'||state||'</td></tr>'
 FROM pg_stat_activity
-WHERE (now() - pg_stat_activity.query_start) > interval '5 minutes' and state != 'idle'
-ORDER BY runtime DESC;
+WHERE (now() - query_start) > interval '5 minutes' and state != 'idle';
+--ORDER BY runtime DESC;
 
 SELECT CASE WHEN count(pid)=0 THEN '<tr><td bgcolor="LIGHTGREY" align=center colspan=5>Aucune requ&ecirc;te longue active</td></tr>' END
   FROM pg_stat_activity
@@ -570,7 +598,7 @@ select CASE WHEN EXISTS( SELECT 1
 select '-->';
 
 -- exclude our own audit session
-select '<tr><td bgcolor="WHITE" align=left><b>Nombre total de processus actifs</b></td><td bgcolor="'||CASE WHEN count(:psa_colpid) - 1 = 0 THEN 'LIGHTGREY' ELSE 'LIGHTBLUE' END, '" align=right colspan=4><font color=WHITE>'||count(:psa_colpid) - 1||'</td></tr>'
+select '<tr><td bgcolor="WHITE" align=left><b>Nombre total de processus actifs</b></td><td bgcolor="'||CASE WHEN count(:psa_colpid) - 1 = 0 THEN 'LIGHTGREY' ELSE 'LIGHTBLUE' END, '" align=right colspan=4>'||count(:psa_colpid) - 1||'</td></tr>'
 from pg_stat_activity;
 
 select '</table>';
