@@ -22,7 +22,8 @@
 --   05/2017 v0.2 : Les principales requêtes sont mises en forme.
 --   06/2017 v0.3 : Liste des indexes manquants et indexes inutilisés
 --   11/2019 v0.4 : Ajout des statistiques sur les requêtes longues
---   02/2024 v1.0 : script stable
+--   02/2024 v1.0 : Diverses petits aménagemetn graphiques. Script stable.
+--   02/2024 v1.1 : adaptation pour psql Windows : remplacement des "," dans les select par "||" (sinon affichage intempestif de double quotes dans le html)
 -- -----------
 -- Librement inspire d'internet, des sites, et des scripts et tips suivants :
 -- http://www.dalibo.org/glmf106_les_vues_systemes_sous_postgresql_8.3
@@ -66,7 +67,6 @@
 -- or
 -- select * from pg_stat_statements where total_time / calls > 200; -- etc ..
 --
--- "/gset" est nécessaire depuis la 9.3 pour envoyer le résultat d'une requête dans une variable
 -- *** NOTE PG_STAT_STATMENTS POUR LES VERSIONS < 9.2 ***
 -- pg_stat_statments a été amélioré à partir de 9.2, notamment, il est capable de grouper des requêtes similaires ensemble
 -- permettant d'être plus efficace en analyse.
@@ -75,6 +75,8 @@
 -- SELECT round(total_time::numeric/calls, 2) AS avg_time, calls, round(total_time::numeric, 2) AS total_time, round(rows::numeric/calls, 0) as rows_per_call, query 
 --   FROM pg_stat_statements_normalized
 --   ORDER BY 1 DESC, 2 DESC;
+--
+-- NOTE : "\gset" est nécessaire depuis la 9.3 pour envoyer le résultat d'une requête dans une variable
 -- 09/2017: testé + validé sur 9.1.9
 
 -- ***************************
@@ -207,8 +209,9 @@
 -- =================================================      USAGE     =========================================
 
 -- créer "USERAUDIT"
--- alter user USERAUDIT with superuser;
--- grant SELECT on to USERAUDIT;
+-- CREATE USER USERAUDIT WITH PASSWORD 'the_password';
+-- ALTER USER USERAUDIT with superuser;
+-- GRANT SELECT ON ALL TABLES IN SCHEMA public TO user;
 -- 
 -- Lancer: "PGPASSWORD=<pass> psql -qAt -F '' --single-transaction -v host=<host> -h <host> -U USER -f audit_pgsql_html.sql -d <database> > fichier.html"
 --
@@ -227,13 +230,17 @@ select '<table border=0 width=90% bgcolor="#003366" align=center><tr><td>';
 
 -- SCRIPT VERSION
 select '<!-- (hide output with comment tag)'; 
-select '1.0' as scr_version;
+select '1.1' as scr_version;
 \gset
 select '-->';
 
 select '<table border=1 width=100% bgcolor="WHITE">';
 select '<tr><td bgcolor="#3399CC" align=center>';
-select '<font color=WHITE size=+2><b>Audit POSTGRESQL (',:'host',')',' le ',to_char(current_timestamp,'DD/MM/YYYY'),'</b></font></td><td align=center><font size=1>script v',:scr_version,'</font></td>';
+select '<!-- (hide output with comment tag)';
+select setting as port from pg_settings where name = 'port';
+\gset
+select '-->';
+select '<font color=WHITE size=+2><b>Audit POSTGRESQL (serveur : '||:'host'||' | port : '||:'port'||' | base : '||current_database()||')'||' le '||to_char(current_timestamp,'DD/MM/YYYY')||'</b></font></td><td align=center><font size=1>version '||:scr_version||'</font></td>';
 select '</tr></table>';
 select '<br>';
 
@@ -270,9 +277,9 @@ select '<hr>';
 
 select '<table border=1 width=100% bgcolor="WHITE">';
 select '<tr><td bgcolor="#3399CC" align=center colspan=2><font color="WHITE"><b>Informations g&eacute;n&eacute;rales</b></font></td></tr>';
-select '<tr><td bgcolor="WHITE" align=left width=30%><b>Version</b></td><td bgcolor="LIGHTBLUE" align=center>', version(),'</b></td></tr>';
+select '<tr><td bgcolor="WHITE" align=left width=30%><b>Version</b></td><td bgcolor="LIGHTBLUE" align=center>'||version()||'</b></td></tr>';
 --SELECT '<tr><td bgcolor="WHITE" align=center width=40%><b>Start time</b></td><td bgcolor="LIGHTBLUE" align=center>',pg_postmaster_start_time();
-SELECT '<tr><td bgcolor="WHITE" align=left width=30%><b>Uptime</b></td><td bgcolor="LIGHTBLUE" align=center>', 'Depuis le ' || to_char(pg_postmaster_start_time(), 'DD/MM/YYYY HH24:MI:SS') || ' (' || to_char(now() - pg_postmaster_start_time(),'DD') || ' jours ' || to_char(now() - pg_postmaster_start_time(),'HH24') || ' heures ' || to_char(now() - pg_postmaster_start_time(),'MI') || ' minutes)' ;
+SELECT '<tr><td bgcolor="WHITE" align=left width=30%><b>Uptime</b></td><td bgcolor="LIGHTBLUE" align=center>'||'Depuis le '|| to_char(pg_postmaster_start_time(), 'DD/MM/YYYY HH24:MI:SS') || ' (' || to_char(now() - pg_postmaster_start_time(),'DD') || ' jours ' || to_char(now() - pg_postmaster_start_time(),'HH24') || ' heures ' || to_char(now() - pg_postmaster_start_time(),'MI') || ' minutes)' ;
 
 select '</table>';
 select '<br>';
@@ -284,12 +291,12 @@ select '<hr>';
 
 select '<table border=1 width=100% bgcolor="WHITE">';
 select '<tr><td bgcolor="#3399CC" align=center colspan=4><font color="WHITE"><b>Fichier de configuration</b></font></td></tr>';
-select '<tr><td bgcolor="WHITE" align=center colspan=4><b>', setting,' </td></tr>' from pg_settings where name='config_file';
+select '<tr><td bgcolor="WHITE" align=center colspan=4><b>'||setting||' </td></tr>' from pg_settings where name='config_file';
 
 select '<tr><td bgcolor="#3399CC" align=center colspan=4><font color="WHITE"><b>Principaux param&egrave;tres d''initialisation</b></font></td></tr>';
 select '<tr><td bgcolor="WHITE" align=center width=40%><b>Nom</b></td><td bgcolor="WHITE" align=center><b>Valeur</b></td><td bgcolor="WHITE" align=center><b>Source</b></td><td bgcolor="WHITE" align=center><b>Modifiable ?</b></td></tr>';
 
-select '<tr><td bgcolor="WHITE" align=left><b>', name, '</b></td><td bgcolor="LIGHTBLUE" align=left>', setting, '</td><td bgcolor="LIGHTBLUE" align=left>', source, '</td><td bgcolor="LIGHTBLUE" align=left>', context, '</td></tr>' from pg_settings where name in (
+select '<tr><td bgcolor="WHITE" align=left><b>'||name||'</b></td><td bgcolor="LIGHTBLUE" align=left>'||setting||'</td><td bgcolor="LIGHTBLUE" align=left>'||source||'</td><td bgcolor="LIGHTBLUE" align=left>'||context||'</td></tr>' from pg_settings where name in (
 'archive_mode',
 'archive_command',
 'autovacuum',
@@ -356,7 +363,7 @@ select '<br>';
 -- *************************************** Extensions *********************
 select '<table border=1 width=100% bgcolor="WHITE">';
 select '<tr><td bgcolor="#3399CC" align=center colspan=2><font color="WHITE"><b>Extensions install&eacute;es</b></font></td></tr>';
-select '<tr><td bgcolor="WHITE" align=left><b>', extname, '</b></td></tr>' from pg_extension;
+select '<tr><td bgcolor="WHITE" align=left><b>'||extname||'</b></td></tr>' from pg_extension;
 select '</table>';
 select '<br>';
 
@@ -369,7 +376,7 @@ select '<hr>';
 select '<table border=1 width=100% bgcolor="WHITE">';
 select '<tr><td bgcolor="#3399CC" align=center><font color="WHITE"><b>R&eacute;pertoire de donn&eacute;es</b></font></td></tr>';
 -- NOTE : if the audit user is not SUPERUSER, this returns nothing
-select '<tr><td bgcolor="WHITE" align=center><b>', setting, '</b></td></tr>' from pg_settings where name = 'data_directory';
+select '<tr><td bgcolor="WHITE" align=center><b>'||setting||'</b></td></tr>' from pg_settings where name = 'data_directory';
 select '</table>';
 select '<br>';
 
@@ -377,7 +384,7 @@ select '<br>';
 select '<table border=1 width=100% bgcolor="WHITE">';
 select '<tr><td bgcolor="#3399CC" align=center colspan=2><font color="WHITE"><b>Liste des bases de donn&eacute;es (hors templates)</b></font></td></tr>';
 select '<tr><td bgcolor="WHITE" align=center width=40%><b>Database</b></td><td bgcolor="WHITE" align=center><b>Taille</b></td></tr>';
-select '<tr><td bgcolor="WHITE" align=left width=40%><b>', datname, '</b></td><td bgcolor="LIGHTBLUE" align=right>', pg_size_pretty(PG_DATABASE_SIZE(oid)),'</b></td></tr>'
+select '<tr><td bgcolor="WHITE" align=left width=40%><b>'||datname||'</b></td><td bgcolor="LIGHTBLUE" align=right>'||pg_size_pretty(PG_DATABASE_SIZE(oid))||'</b></td></tr>'
  FROM pg_database
  where datname not in ('template0','template1') ORDER BY 1;
 
@@ -387,7 +394,7 @@ select '<br>';
 select '<table border=1 width=100% bgcolor="WHITE">';
 select '<tr><td bgcolor="#3399CC" align=center colspan=2><font color="WHITE"><b>Liste et taille des tablespaces</b></font></td></tr>';
 select '<tr><td bgcolor="WHITE" align=center width=40%><b>Tablespace</b></td><td bgcolor="WHITE" align=center><b>Taille</b></td></tr>';
-SELECT '<tr><td bgcolor="WHITE" align=left width=40%><b>',spcname, '</b></td><td bgcolor="LIGHTBLUE" align=right>', pg_size_pretty(PG_TABLESPACE_SIZE(spcname)),'</b></td></tr>'
+SELECT '<tr><td bgcolor="WHITE" align=left width=40%><b>'||spcname||'</b></td><td bgcolor="LIGHTBLUE" align=right>'||pg_size_pretty(PG_TABLESPACE_SIZE(spcname))||'</b></td></tr>'
  FROM pg_tablespace
  where spcname != 'pg_global';
 
@@ -400,9 +407,9 @@ select '<br>';
 -- TODO : les TOAST ne seraient pas pris en compte dans ce calcul ? A valider et modifier
 
 select '<table border=1 width=100% bgcolor="WHITE">';
-select '<tr><td bgcolor="#3399CC" align=center colspan=2><font color="WHITE"><b>Taille totale des objets (base en cours: ',current_database(),')</b></font></td></tr>';
+select '<tr><td bgcolor="#3399CC" align=center colspan=2><font color="WHITE"><b>Taille totale des objets (base en cours: '||current_database()||')</b></font></td></tr>';
 select '<tr><td bgcolor="WHITE" align=center width=40%><b>Type</b></td><td bgcolor="WHITE" align=center><b>Taille totale (*octets)</b></td></tr>';
-select '<tr><td bgcolor="WHITE" align=left width=40%><b>',(case when relkind='t' then 'TABLES' when relkind='i' then 'INDEXES' when relkind='r' then 'TOASTED' else 'AUTRES' end) objet, '</b></td><td bgcolor="LIGHTBLUE" align=right>', pg_size_pretty(sum(relpages)::bigint*8*1024),'</b></td></tr>'
+select '<tr><td bgcolor="WHITE" align=left width=40%><b>'||(case when relkind='t' then 'TABLES' when relkind='i' then 'INDEXES' when relkind='r' then 'TOASTED' else 'AUTRES' end)||'</b></td><td bgcolor="LIGHTBLUE" align=right>'||pg_size_pretty(sum(relpages)::bigint*8*1024)||'</b></td></tr>'
 from pg_class
    WHERE relpages >= 8
    GROUP BY relkind;
@@ -419,13 +426,13 @@ select '<table border=1 width=100% bgcolor="WHITE">';
 -- ************ Read hit ************
 select '<tr><td bgcolor="#3399CC" align=center colspan=2><font color="WHITE"><b>Read hit ratios par base</b></font></td></tr>';
 select '<tr><td bgcolor="WHITE" align=center width=40%><b>Database</b></td><td bgcolor="WHITE" align=center><b>Hit ratio</b></td></tr>';
-SELECT '<tr><td bgcolor="WHITE" align=left width=40%><b>',datname, '</b></td><td bgcolor="LIGHTBLUE" align=right>',(CASE WHEN (blks_hit > 0) THEN ROUND((blks_hit::NUMERIC / (blks_hit + blks_read)::NUMERIC) * 100, 2) ELSE 0 END)::TEXT,'%</td></tr>'
+SELECT '<tr><td bgcolor="WHITE" align=left width=40%><b>'||datname||'</b></td><td bgcolor="LIGHTBLUE" align=right>'||(CASE WHEN (blks_hit > 0) THEN ROUND((blks_hit::NUMERIC / (blks_hit + blks_read)::NUMERIC) * 100, 2) ELSE 0 END)::TEXT||'%</td></tr>'
  FROM pg_stat_database
  WHERE datname not in ('template0','template1') ORDER BY datname;
 
 -- ************ Caches ************
 select '<tr><td bgcolor="#3399CC" align=center colspan=2><font color="WHITE"><b>Utilisation globale des caches</b></font></td></tr>';
- SELECT '<tr><td bgcolor="WHITE" align=left width=40%><b>','Ratio', '</b></td><td bgcolor="LIGHTBLUE" align=right>', CASE WHEN (sum(heap_blks_hit) + sum(heap_blks_read)) > 0 THEN ROUND((sum(heap_blks_hit) / (sum(heap_blks_hit) + sum(heap_blks_read))) * 100, 2) ELSE 0 END as ratio,'%</td></tr>'
+ SELECT '<tr><td bgcolor="WHITE" align=left width=40%><b>','Ratio', '</b></td><td bgcolor="LIGHTBLUE" align=right>'||CASE WHEN (sum(heap_blks_hit) + sum(heap_blks_read)) > 0 THEN ROUND((sum(heap_blks_hit) / (sum(heap_blks_hit) + sum(heap_blks_read))) * 100, 2) ELSE 0 END||'%</td></tr>'
  FROM 
    pg_statio_user_tables;
 
@@ -436,11 +443,11 @@ select '<tr><td bgcolor="#3399CC" align=center colspan=5><font color="WHITE"><b>
 select '<tr><td bgcolor="WHITE" align=center><b>checkpoints_req_pct</b></td><td bgcolor="WHITE" align=center><b>avg_checkpoint_write</b></td><td bgcolor="WHITE" align=center><b>total_written</b></td><td bgcolor="WHITE" align=center><b>checkpoint_write_pct</b></td><td bgcolor="WHITE" align=center><b>backend_write_pct</b></td></tr>';
 
 SELECT
-  '<tr><td bgcolor="LIGHTBLUE" align=right>',CASE WHEN (checkpoints_timed + checkpoints_req)=0 THEN '0' ELSE (100 * checkpoints_req)/(checkpoints_timed + checkpoints_req) END AS checkpoints_req_pct,
-  '</td><td bgcolor="LIGHTBLUE" align=right>',CASE WHEN (checkpoints_timed + checkpoints_req)=0 THEN '0' ELSE pg_size_pretty(buffers_checkpoint * block_size/(checkpoints_timed + checkpoints_req)) END AS avg_checkpoint_write,
-  '</td><td bgcolor="LIGHTBLUE" align=right>', pg_size_pretty(block_size*(buffers_checkpoint + buffers_clean + buffers_backend)) AS total_written,
-  '</td><td bgcolor="LIGHTBLUE" align=right>',CASE WHEN (buffers_checkpoint + buffers_clean + buffers_backend)=0 THEN '0' ELSE 100 * buffers_checkpoint/(buffers_checkpoint + buffers_clean + buffers_backend) END AS checkpoint_write_pct, ' %',
-  '</td><td bgcolor="LIGHTBLUE" align=right>',CASE WHEN (buffers_checkpoint + buffers_clean + buffers_backend)=0 THEN '0' ELSE 100 * buffers_backend/(buffers_checkpoint + buffers_clean + buffers_backend) END AS backend_write_pct, ' %',
+  '<tr><td bgcolor="LIGHTBLUE" align=right>'||CASE WHEN (checkpoints_timed + checkpoints_req)=0 THEN '0' ELSE (100 * checkpoints_req)/(checkpoints_timed + checkpoints_req) END||
+  '</td><td bgcolor="LIGHTBLUE" align=right>'||CASE WHEN (checkpoints_timed + checkpoints_req)=0 THEN '0' ELSE pg_size_pretty(buffers_checkpoint * block_size/(checkpoints_timed + checkpoints_req)) END||
+  '</td><td bgcolor="LIGHTBLUE" align=right>'||pg_size_pretty(block_size*(buffers_checkpoint + buffers_clean + buffers_backend))||
+  '</td><td bgcolor="LIGHTBLUE" align=right>',CASE WHEN (buffers_checkpoint + buffers_clean + buffers_backend)=0 THEN '0' ELSE 100 * buffers_checkpoint/(buffers_checkpoint + buffers_clean + buffers_backend) END||' %'||
+  '</td><td bgcolor="LIGHTBLUE" align=right>'||CASE WHEN (buffers_checkpoint + buffers_clean + buffers_backend)=0 THEN '0' ELSE 100 * buffers_backend/(buffers_checkpoint + buffers_clean + buffers_backend) END||' %'||
   '</td></tr>'
 FROM pg_stat_bgwriter,
  (SELECT cast(current_setting('block_size') AS integer) AS block_size) bs;
@@ -452,7 +459,7 @@ select '<br>';
 select '<table border=1 width=100% bgcolor="WHITE">';
 select '<tr><td bgcolor="#3399CC" align=center colspan=2><font color="WHITE"><b>Taux de transactions r&eacute;ussies (commits vs rollbacks)</b></font></td></tr>';
 select '<tr><td bgcolor="WHITE" align=center><b>Database</b></td><td bgcolor="WHITE" align=center><b>ratio</b></td></tr>';
-SELECT '<tr><td bgcolor="LIGHTBLUE" align=left>',datname,'</td><td bgcolor="LIGHTBLUE" align=right>',CASE WHEN (xact_commit+xact_rollback) = 0 THEN '0' ELSE ROUND((xact_commit::NUMERIC/(xact_commit + xact_rollback)::NUMERIC)*100,2)::TEXT END, ' %</td></tr>' FROM pg_stat_database where datname not like 'template%';
+SELECT '<tr><td bgcolor="LIGHTBLUE" align=left>'||datname||'</td><td bgcolor="LIGHTBLUE" align=right>'||CASE WHEN (xact_commit+xact_rollback) = 0 THEN '0' ELSE ROUND((xact_commit::NUMERIC/(xact_commit + xact_rollback)::NUMERIC)*100,2)::TEXT END||' %</td></tr>' FROM pg_stat_database where datname not like 'template%';
 
 select '</table>';
 select '<br>';
@@ -462,7 +469,7 @@ select '<table border=1 width=100% bgcolor="WHITE">';
 select '<tr><td bgcolor="#3399CC" align=center colspan=4><font color="WHITE"><b>Verrous actifs (au moment de l''audit)</b></font></td></tr>';
 
 select '<tr><td bgcolor="WHITE" align=center><b>Database</b></td><td bgcolor="WHITE" align=center><b>Type</b></td><td bgcolor="WHITE" align=center><b>Mode</b></td><td bgcolor="WHITE" align=center><b>Nombre</b></td></tr>';
-SELECT '<tr><td bgcolor="LIGHTBLUE" align=left>',CASE WHEN db.datname is NULL THEN '<i>verrous de transactions</i>' ELSE db.datname END,'</td><td bgcolor="LIGHTBLUE" align=left>',locktype,'</td><td bgcolor="LIGHTBLUE" align=left>',mode,'</td><td bgcolor="LIGHTBLUE" align=left>',count(locktype), '</td></tr>'
+SELECT '<tr><td bgcolor="LIGHTBLUE" align=left>'||CASE WHEN db.datname is NULL THEN '<i>verrous de transactions</i>' ELSE db.datname END||'</td><td bgcolor="LIGHTBLUE" align=left>'||locktype||'</td><td bgcolor="LIGHTBLUE" align=left>'||mode||'</td><td bgcolor="LIGHTBLUE" align=left>'||count(locktype)||'</td></tr>'
   FROM pg_catalog.pg_locks l LEFT JOIN pg_catalog.pg_database db
 ON db.oid = l.database WHERE NOT pid = pg_backend_pid() group by db.datname,locktype, mode
 ORDER BY 1;
@@ -513,8 +520,8 @@ select '<table border=1 width=100% bgcolor="WHITE">';
 select '<tr><td bgcolor="#3399CC" align=center colspan=5><font color="WHITE"><b>Requ&ecirc;tes longues (sessions actives) ou IDLE (sessions ouvertes inactives)</b></font></td></tr>';
 select '<tr><td bgcolor="WHITE" align=center><b>PID</b></td><td bgcolor="WHITE" align=center><b>Client IP</b></td><td bgcolor="WHITE" align=center><b>Dur&eacute;e</b></td><td bgcolor="WHITE" align=center><b>Requ&ecirc;te</b></td><td bgcolor="WHITE" align=center><b>Etat</b></td></tr>';
 SELECT
-  '<tr><td bgcolor="LIGHTBLUE" align=left>',pid,'</td><td bgcolor="LIGHTBLUE" align=left>',client_addr,'</td><td bgcolor="LIGHTBLUE" align=left>',now() - pg_stat_activity.query_start as runtime,
-  '</td><td bgcolor="LIGHTBLUE" align=left>',query,'</td><td bgcolor="LIGHTBLUE" align=left>',state,'</td></tr>'
+  '<tr><td bgcolor="LIGHTBLUE" align=left>'||pid||'</td><td bgcolor="LIGHTBLUE" align=left>'||client_addr||'</td><td bgcolor="LIGHTBLUE" align=left>'||now() - pg_stat_activity.query_start as runtime,
+  '</td><td bgcolor="LIGHTBLUE" align=left>'||query||'</td><td bgcolor="LIGHTBLUE" align=left>'||state||'</td></tr>'
 FROM pg_stat_activity
 WHERE (now() - pg_stat_activity.query_start) > interval '5 minutes' and state != 'idle'
 ORDER BY runtime DESC;
@@ -523,7 +530,7 @@ SELECT CASE WHEN count(pid)=0 THEN '<tr><td bgcolor="LIGHTGREY" align=center col
   FROM pg_stat_activity
 WHERE (now() - pg_stat_activity.query_start) > interval '5 minutes' and state != 'idle';
 
-SELECT'<tr><td bgcolor="LIGHTBLUE" align=left colspan=4>Nombre total de sessions IDLE (ouvertes, inactives)','</td><td bgcolor="LIGHTBLUE" align=left>', count(*) FROM pg_stat_activity
+SELECT'<tr><td bgcolor="LIGHTBLUE" align=left colspan=4>Nombre total de sessions IDLE (ouvertes, inactives)</td><td bgcolor="LIGHTBLUE" align=left>'||count(*) FROM pg_stat_activity
 WHERE state = 'idle';
 
 select '</table>';
@@ -548,7 +555,7 @@ select CASE WHEN EXISTS( SELECT 1
 select '-->';
 
 
-SELECT '<tr><td bgcolor="LIGHTBLUE" align=left>',datname,'</td><td bgcolor="LIGHTBLUE" align=left>',usename, '</td><td bgcolor="LIGHTBLUE" align=right>',client_addr, '</td><td bgcolor="LIGHTBLUE" align=center>', :psa_colwait,'</td><td bgcolor="LIGHTBLUE" align=right>',count(usename), '</td></tr>' FROM pg_stat_activity
+SELECT '<tr><td bgcolor="LIGHTBLUE" align=left>'||datname||'</td><td bgcolor="LIGHTBLUE" align=left>'||usename||'</td><td bgcolor="LIGHTBLUE" align=right>'||client_addr||'</td><td bgcolor="LIGHTBLUE" align=center>'||:psa_colwait||'</td><td bgcolor="LIGHTBLUE" align=right>'||count(usename)||'</td></tr>' FROM pg_stat_activity
  where :psa_colquery not like '%<tr><td bgcolor="LIGHTBLUE" align=left>%'
 group by datname, usename, client_addr, :psa_colwait
 order by datname,usename;
@@ -563,7 +570,7 @@ select CASE WHEN EXISTS( SELECT 1
 select '-->';
 
 -- exclude our own audit session
-select '<tr><td bgcolor="WHITE" align=left><b>Nombre total de processus actifs</b></td><td bgcolor="',CASE WHEN count(:psa_colpid) - 1 = 0 THEN 'LIGHTGREY' ELSE 'LIGHTBLUE' END, '" align=right colspan=4>', count(:psa_colpid) - 1, '</td></tr>'
+select '<tr><td bgcolor="WHITE" align=left><b>Nombre total de processus actifs</b></td><td bgcolor="'||CASE WHEN count(:psa_colpid) - 1 = 0 THEN 'LIGHTGREY' ELSE 'LIGHTBLUE' END, '" align=right colspan=4><font color=WHITE>'||count(:psa_colpid) - 1||'</td></tr>'
 from pg_stat_activity;
 
 select '</table>';
@@ -579,7 +586,7 @@ select '<table border=1 width=100% bgcolor="WHITE">';
 select '<tr><td bgcolor="#3399CC" align=center colspan=3><font color="WHITE"><b>Liste des utilisateurs</b></font></td></tr>';
 select '<tr><td bgcolor="WHITE" align=center><b>Utilisateur</b></td><td bgcolor="WHITE" align=center><b>Superuser ?</b></td></tr>';
 
-select '<tr><td bgcolor="LIGHTBLUE" align=left>', usename, '</td><td bgcolor="LIGHTBLUE" align=left>', CASE WHEN usesuper='t' THEN 'True' ELSE 'False' END, '</td></tr>' from pg_user;
+select '<tr><td bgcolor="LIGHTBLUE" align=left>', usename, '</td><td bgcolor="LIGHTBLUE" align=left>'||CASE WHEN usesuper='t' THEN 'True' ELSE 'False' END||'</td></tr>' from pg_user;
 
 select '</table>';
 select '<br>';
@@ -590,11 +597,11 @@ select '<tr><td bgcolor="#3399CC" align=center colspan=3><font color="WHITE"><b>
 -- SELECT '<tr><td bgcolor="LIGHTBLUE" align=left><b>TODO</b> - seulement possible sur la base en cours (pg_catalog -> droits admin)</td><tr>';
 select '<tr><td bgcolor="WHITE" align=center><b>Objet</b></td><td bgcolor="WHITE" align=center><b>Type</b></td><td bgcolor="WHITE" align=center><b>Taille</b></td></tr>';
 
-SELECT '<tr><td bgcolor="LIGHTBLUE" align=left>', N.nspname || '.' || C.relname AS "relation", '</td><td bgcolor="LIGHTBLUE" align=left>', 
+SELECT '<tr><td bgcolor="LIGHTBLUE" align=left>'||N.nspname || '.' || C.relname||'</td><td bgcolor="LIGHTBLUE" align=left>'|| 
     CASE WHEN reltype = 0
         THEN 'INDEX </td><td bgcolor="LIGHTBLUE" align=right>' || pg_size_pretty(pg_total_relation_size(C.oid)) || ' (index of <i>'|| I.tablename || '</i>)'
         ELSE 'TABLE </td><td bgcolor="LIGHTBLUE" align=right>' || pg_size_pretty(pg_relation_size(C.oid)) || ' (datas+indexes = ' ||  pg_size_pretty(pg_total_relation_size(C.oid)) || ')'
-    END AS "size (data)",
+    END||
 '</td></tr>'
 FROM pg_class C
 LEFT JOIN pg_namespace N ON  (N.oid = C.relnamespace)
@@ -606,6 +613,15 @@ WHERE nspname NOT IN ('pg_catalog','pg_toast','information_schema')
 ORDER BY pg_relation_size(C.oid) DESC
 fetch first 10 rows only; 
 
+SELECT CASE WHEN count(C.relname)=0 THEN '<tr><td bgcolor="LIGHTGREY" align=center colspan=3>Aucun objet utilisateur</td></tr>' END
+FROM pg_class C
+LEFT JOIN pg_namespace N ON  (N.oid = C.relnamespace)
+LEFT JOIN pg_tables T ON (T.tablename = C.relname)
+LEFT JOIN pg_indexes I ON (I.indexname = C.relname)
+LEFT JOIN pg_tablespace TS ON TS.spcname = T.tablespace
+LEFT JOIN pg_tablespace XS ON XS.spcname = I.tablespace
+WHERE nspname NOT IN ('pg_catalog','pg_toast','information_schema');
+
 select '</table>';
 select '<br>';
 
@@ -614,7 +630,7 @@ select '<table border=1 width=100% bgcolor="WHITE">';
 select '<tr><td bgcolor="#3399CC" align=center colspan=6><font color="WHITE"><b>Indexes manquants (trop de FULL SCANs par rapports aux indexes)</b></font></td></tr>';
 select '<tr><td bgcolor="WHITE" align=center><b>Table</b></td><td bgcolor="WHITE" align=center><b>Taille de la table</b></td><td bgcolor="WHITE" align=center><b>Nombre de lignes</b></td><td bgcolor="WHITE" align=center><b>Scans s&eacute;quentiels</b></td><td bgcolor="WHITE" align=center><b>Scans indexes</b></td><td bgcolor="WHITE" align=center><b>Diff&eacute;rence</b></td></td></tr>';
 --     SELECT relname, seq_scan-idx_scan AS too_much_seq, CASE WHEN seq_scan-idx_scan>0 THEN 'Missing Index?' ELSE 'OK' END, pg_relation_size(relname::regclass) AS rel_size, seq_scan, idx_scan FROM pg_stat_all_tables WHERE schemaname='public' AND pg_relation_size(relname::regclass)>80000 ORDER BY too_much_seq DESC;
-SELECT '<tr><td bgcolor="LIGHTBLUE" align=left>',relname,'</td><td bgcolor="LIGHTBLUE" align=right>',pg_size_pretty(pg_relation_size(relname::regclass)),'</td><td bgcolor="LIGHTBLUE" align=right>', n_live_tup, '</td><td bgcolor="LIGHTBLUE" align=right>', seq_scan,'</td><td bgcolor="LIGHTBLUE" align=right>', idx_scan,'</td><td bgcolor="LIGHTBLUE" align=right>',seq_scan-idx_scan,'</td></tr>'
+SELECT '<tr><td bgcolor="LIGHTBLUE" align=left>'||relname||'</td><td bgcolor="LIGHTBLUE" align=right>'||pg_size_pretty(pg_relation_size(relname::regclass))||'</td><td bgcolor="LIGHTBLUE" align=right>'||n_live_tup||'</td><td bgcolor="LIGHTBLUE" align=right>'||seq_scan||'</td><td bgcolor="LIGHTBLUE" align=right>'||idx_scan||'</td><td bgcolor="LIGHTBLUE" align=right>'||seq_scan-idx_scan||'</td></tr>'
  FROM pg_stat_user_tables
 -- WHERE schemaname='public' AND pg_relation_size(relname::regclass)>80000 AND seq_scan-idx_scan > 0
 WHERE pg_relation_size(relname::regclass)>80000 AND seq_scan-idx_scan > 0
@@ -638,7 +654,7 @@ select '<tr><td bgcolor="#3399CC" align=center colspan=3><font color="WHITE"><b>
 -- *** Unused indexes
 --     SELECT indexrelid::regclass as index, relid::regclass as table FROM pg_stat_user_indexes JOIN pg_index USING (indexrelid) WHERE idx_scan = 0 AND indisunique is false;
 select '<tr><td bgcolor="WHITE" align=center><b>Table</b></td><td bgcolor="WHITE" align=center><b>Index inutilis&eacute;</b></td><td bgcolor="WHITE" align=center><b>Taille</b></td></tr>';
-SELECT '<tr><td bgcolor="LIGHTBLUE" align=left>', relid::regclass, '</td><td bgcolor="LIGHTBLUE" align=left>', indexrelid::regclass, '</td><td bgcolor="LIGHTBLUE" align=right>', pg_size_pretty(pg_relation_size(indexrelid::regclass)),'</td></tr>'
+SELECT '<tr><td bgcolor="LIGHTBLUE" align=left>'||relid::regclass||'</td><td bgcolor="LIGHTBLUE" align=left>'||indexrelid::regclass||'</td><td bgcolor="LIGHTBLUE" align=right>'||pg_size_pretty(pg_relation_size(indexrelid::regclass))||'</td></tr>'
  FROM pg_stat_user_indexes JOIN pg_index USING (indexrelid)
  WHERE idx_scan = 0 AND indisunique is false;
 
